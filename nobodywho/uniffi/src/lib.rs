@@ -251,11 +251,9 @@ pub async fn download_model(
             });
         let _ = tx.blocking_send(result);
     });
-    rx.recv()
-        .await
-        .ok_or_else(|| NobodyWhoError::Error {
-            message: "Download thread terminated unexpectedly".into(),
-        })?
+    rx.recv().await.ok_or_else(|| NobodyWhoError::Error {
+        message: "Download thread terminated unexpectedly".into(),
+    })?
 }
 
 // ---------- RustChat ----------
