@@ -17,15 +17,21 @@ use std::io::{Read, Write};
 use std::pin::pin;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, RwLock, RwLockReadGuard};
 use std::time::Duration;
 use tracing::{debug, debug_span, error, info, info_span, warn};
 
 #[derive(Debug)]
 pub(crate) struct GlobalInferenceLockToken;
+// Falcon fork: was a Mutex (serialised every decode across the whole process).
+// Each NobodyWhoChat owns its own LlamaContext on its own thread; the mutex
+// was the author's "assume it is necessary" hedge. We change to RwLock and
+// take read locks at every site — multiple readers coexist, so chats decode
+// in parallel. The token witness type stays so all callsite signatures still
+// compile as "proof you hold the lock".
 lazy_static! {
-    pub(crate) static ref GLOBAL_INFERENCE_LOCK: Mutex<GlobalInferenceLockToken> =
-        Mutex::new(GlobalInferenceLockToken);
+    pub(crate) static ref GLOBAL_INFERENCE_LOCK: RwLock<GlobalInferenceLockToken> =
+        RwLock::new(GlobalInferenceLockToken);
 }
 
 static LLAMA_BACKEND: LazyLock<LlamaBackend> =
@@ -723,7 +729,7 @@ where
 
     #[tracing::instrument(level = "trace", skip(self))]
     pub fn read_string(&mut self, text: String) -> Result<&mut Self, ReadError> {
-        let _gil_guard = GLOBAL_INFERENCE_LOCK.lock();
+        let _gil_guard = GLOBAL_INFERENCE_LOCK.read();
         let inference_lock_token = _gil_guard.unwrap();
         let chunks = self.tokenizer.tokenize(text, vec![])?;
         self.read_chunks(chunks, &inference_lock_token)
@@ -732,7 +738,7 @@ where
     pub fn read_chunks(
         &mut self,
         chunks: TokenizerChunks,
-        inference_lock_token: &MutexGuard<'_, GlobalInferenceLockToken>,
+        inference_lock_token: &RwLockReadGuard<'_, GlobalInferenceLockToken>,
     ) -> Result<&mut Self, ReadError> {
         for chunk in chunks.into_iter() {
             match chunk {
@@ -752,7 +758,7 @@ where
     fn read_media_embeddings(
         &mut self,
         embeddings: Rc<MtmdInputChunks>,
-        inference_lock_token: &MutexGuard<'_, GlobalInferenceLockToken>,
+        inference_lock_token: &RwLockReadGuard<'_, GlobalInferenceLockToken>,
     ) -> Result<&mut Self, ReadError> {
         let projection_model = self
             .projection_model
@@ -792,7 +798,7 @@ where
     fn read_text_tokens(
         &mut self,
         tokens: Vec<LlamaToken>,
-        inference_lock_token: &MutexGuard<'_, GlobalInferenceLockToken>,
+        inference_lock_token: &RwLockReadGuard<'_, GlobalInferenceLockToken>,
     ) -> Result<&mut Self, ReadError> {
         let n_tokens = tokens.len();
         debug!(n_tokens, "Reading tokens:");

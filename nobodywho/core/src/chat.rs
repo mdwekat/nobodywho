@@ -51,7 +51,7 @@ use std::collections::HashSet;
 use std::hash::Hasher;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, MutexGuard};
+use std::sync::{Arc, RwLockReadGuard};
 use tracing::{debug, error, info, trace, trace_span};
 
 #[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug, Hash)]
@@ -1358,7 +1358,7 @@ impl Worker<'_, ChatWorker> {
     #[tracing::instrument(level = "debug", skip_all)]
     fn sync_context_with_render(
         &mut self,
-        inference_lock_token: &MutexGuard<'_, GlobalInferenceLockToken>,
+        inference_lock_token: &RwLockReadGuard<'_, GlobalInferenceLockToken>,
     ) -> Result<(), ContextSyncError> {
         let mut chunks = self.render_as_chunks(true)?;
         if chunks.n_tokens() > self.ctx.n_ctx() as usize {
@@ -1497,7 +1497,7 @@ impl Worker<'_, ChatWorker> {
         &mut self,
         sampler_config: SamplerConfig,
         mut respond: F,
-        inference_lock_token: &MutexGuard<'_, GlobalInferenceLockToken>,
+        inference_lock_token: &RwLockReadGuard<'_, GlobalInferenceLockToken>,
     ) -> Result<&mut Self, GenerateResponseError>
     where
         F: FnMut(WriteOutput),
@@ -1779,7 +1779,7 @@ impl Worker<'_, ChatWorker> {
         F: Fn(llm::WriteOutput) + Clone,
     {
         // Check how much of the current KVCache we can keep
-        let _gil_guard = GLOBAL_INFERENCE_LOCK.lock();
+        let _gil_guard = GLOBAL_INFERENCE_LOCK.read();
         let inference_lock_token = _gil_guard.unwrap();
         self.sync_context_with_render(&inference_lock_token)?;
 
@@ -1889,7 +1889,7 @@ impl Worker<'_, ChatWorker> {
 
         // Reuse cached prefix
 
-        let _gil_guard = GLOBAL_INFERENCE_LOCK.lock();
+        let _gil_guard = GLOBAL_INFERENCE_LOCK.read();
         let inference_lock_token = _gil_guard.unwrap();
         self.sync_context_with_render(&inference_lock_token)?;
 
@@ -1941,7 +1941,7 @@ impl Worker<'_, ChatWorker> {
 
         // Reuse cached prefix
 
-        let _gil_guard = GLOBAL_INFERENCE_LOCK.lock();
+        let _gil_guard = GLOBAL_INFERENCE_LOCK.read();
         let inference_lock_token = _gil_guard.unwrap();
         self.sync_context_with_render(&inference_lock_token)?;
 
